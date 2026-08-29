@@ -571,8 +571,14 @@ nonisolated public class SpeakerEncoder: Module {
                 // was built to expect and only transpose when it does not
                 // already match. `verify: .none` below means a wrong shape is
                 // never caught at load time, so this has to be right here.
-                let expected = conv.weight.shape
-                let weight = (wt.shape == expected) ? wt : transposeConv(wt)
+                // Identify the layout by the kernel axis rather than by whole
+                // shape equality: the surrounding modules are built from config
+                // values that need not match the checkpoint's channel counts,
+                // so only the kernel extent is reliable.
+                let kernel = conv.weight.shape.count == 3 ? conv.weight.shape[1] : 1
+                let shape = wt.shape
+                let needsTranspose = shape.count == 3 && shape[1] != kernel && shape[2] == kernel
+                let weight = needsTranspose ? transposeConv(wt) : wt
                 let params = ModuleParameters.unflattened([
                     "weight": weight,
                     "bias": b
