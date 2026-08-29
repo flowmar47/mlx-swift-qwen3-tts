@@ -560,8 +560,21 @@ nonisolated public class SpeakerEncoder: Module {
 
         func loadConv(_ conv: Conv1d, weightKey: String, biasKey: String) {
             if let wt = w[weightKey], let b = w[biasKey] {
+                // Checkpoints differ: PyTorch stores conv weights as
+                // (out, in, kernel) and needs transposing, but the
+                // mlx-community conversions already store MLX's
+                // (out, kernel, in). Transposing unconditionally corrupted the
+                // latter — e.g. speaker_encoder.blocks.0.conv.weight ships as
+                // [512, 5, 128] and became [512, 128, 5], which trapped at
+                // inference with "[conv] Expect the input channels in the input
+                // and weight array to match". Compare against what the module
+                // was built to expect and only transpose when it does not
+                // already match. `verify: .none` below means a wrong shape is
+                // never caught at load time, so this has to be right here.
+                let expected = conv.weight.shape
+                let weight = (wt.shape == expected) ? wt : transposeConv(wt)
                 let params = ModuleParameters.unflattened([
-                    "weight": transposeConv(wt),
+                    "weight": weight,
                     "bias": b
                 ])
                 _ = try? conv.update(parameters: params, verify: .none)
